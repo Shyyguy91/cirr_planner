@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Tech Learning Schedule</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        :root {
+            --background: #111827;
+            --card-bg: #1f2937;
+            --text-primary: #f9fafb;
+            --text-secondary: #9ca3af;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --completed: #10b981;
+            --in-progress: #f59e0b;
+            --not-started: #6b7280;
+        }
+        body {
+            background-color: var(--background);
+            color: var(--text-primary);
+            font-family: 'Inter', sans-serif;
+        }
+        @import url('https://rsms.me/inter/inter.css');
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 0.75rem;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .modal-backdrop {
+            background-color: rgba(0,0,0,0.7);
+        }
+        .today-highlight {
+            background-color: rgba(59, 130, 246, 0.1);
+            border-left: 4px solid var(--accent);
+        }
+        .progress-bar-bg {
+            background-color: #374151;
+        }
+        .progress-bar-fill {
+            background-color: var(--accent);
+        }
+        .subtask-item:hover .delete-subtask {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-6 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-white">My Dynamic Learning Plan</h1>
+            <div class="flex flex-wrap justify-center items-center gap-x-6 gap-y-2 mt-4 text-lg text-gray-400">
+                <p id="completion-date" class="flex items-center"></p>
+                <p id="current-date" class="flex items-center"></p>
+            </div>
+        </header>
+
+        <!-- Controls -->
+        <div class="space-y-4 mb-6 sticky top-0 bg-gray-900/80 backdrop-blur-sm py-4 z-10">
+            <div class="flex flex-wrap gap-4 justify-between items-center">
+                <div class="flex items-center space-x-2">
+                    <span class="text-gray-400">Filter by Track:</span>
+                    <select id="track-filter" class="bg-gray-700 text-white rounded-md px-3 py-1 border-gray-600 focus:ring-2 focus:ring-blue-500">
+                        <option value="All">All Tracks</option>
+                        <!-- Options will be populated by JS -->
+                    </select>
+                </div>
+            </div>
+             <div class="flex flex-wrap gap-4 justify-between items-center pt-2">
+                 <div class="flex items-center space-x-2 relative group">
+                    <i data-lucide="key-round" class="w-5 h-5 text-gray-400"></i>
+                    <input type="password" id="api-key-input" class="bg-gray-700 text-white rounded-md px-3 py-1 border-gray-600 focus:ring-2 focus:ring-blue-500 w-48 sm:w-64" placeholder="Gemini API Key">
+                    <span class="absolute left-8 -top-8 w-max bg-gray-900 text-white text-xs rounded py-1 px-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                        Needed for ✨ AI features. Stored in your browser only.
+                    </span>
+                </div>
+                <div class="flex flex-wrap gap-2 justify-end items-center">
+                     <input type="file" id="import-progress" class="hidden" accept=".json">
+                    <label for="import-progress" class="cursor-pointer bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-3 rounded-lg text-sm flex items-center gap-2" title="Import progress from a JSON file">
+                        <i data-lucide="upload" class="w-4 h-4"></i> Import
+                    </label>
+                    <button id="export-progress" class="bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-3 rounded-lg text-sm flex items-center gap-2" title="Export progress to a JSON file">
+                        <i data-lucide="download" class="w-4 h-4"></i> Export
+                    </button>
+                    <button id="reset-progress" class="bg-red-700 hover:bg-red-600 text-white font-semibold py-2 px-3 rounded-lg text-sm flex items-center gap-2" title="Reset all progress">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i> Reset
+                    </button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Status Legend -->
+        <div class="flex flex-wrap gap-x-6 gap-y-2 justify-center mb-8 text-sm text-gray-300">
+            <div class="flex items-center gap-2"><span class="h-3 w-3 rounded-full bg-green-500"></span>Completed</div>
+            <div class="flex items-center gap-2"><span class="h-3 w-3 rounded-full bg-yellow-500"></span>In Progress</div>
+            <div class="flex items-center gap-2"><span class="h-3 w-3 rounded-full bg-gray-500"></span>Not Started</div>
+        </div>
+
+        <!-- Schedule Timeline -->
+        <div id="schedule-timeline" class="space-y-8">
+            <!-- Timeline items will be injected here -->
+        </div>
+    </div>
+    
+    <!-- Timer Log -->
+    <div id="timer-log" class="fixed bottom-4 right-4 bg-gray-800 text-white p-4 rounded-lg shadow-lg text-sm max-w-xs transition-opacity duration-300 opacity-0">
+        Timer is running...
+    </div>
+
+    <!-- Modals -->
+    <div id="add-subtask-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop hidden">
+        <div class="bg-gray-800 rounded-lg shadow-xl w-full max-w-md p-6">
+            <h2 class="text-xl font-bold mb-4">Add Sub-task</h2>
+            <p id="modal-subtask-course-name" class="text-gray-300 mb-4"></p>
+            <form id="add-subtask-form">
+                <label for="subtask-name" class="block text-sm font-medium text-gray-400 mb-2">Task Name:</label>
+                <input type="text" id="subtask-name" name="subtask-name" required class="w-full bg-gray-700 text-white rounded-md p-2 border border-gray-600 focus:ring-2 focus:ring-blue-500" placeholder="e.g., Lecture 1: C">
+                <div class="mt-6 flex justify-end space-x-4">
+                    <button type="button" id="cancel-add-subtask" class="px-4 py-2 bg-gray-600 rounded-md hover:bg-gray-500 transition-colors">Cancel</button>
+                    <button type="submit" class="px-4 py-2 bg-blue-600 rounded-md hover:bg-blue-500 font-semibold transition-colors">Add Task</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="complete-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop hidden">
+        <div class="bg-gray-800 rounded-lg shadow-xl w-full max-w-md p-6">
+            <h2 class="text-xl font-bold mb-4">Complete Course</h2>
+            <p id="modal-course-name" class="text-gray-300 mb-4"></p>
+            <form id="complete-form">
+                <label for="actual-time" class="block text-sm font-medium text-gray-400 mb-2">Total time spent (hours):</label>
+                <input type="number" id="actual-time" name="actual-time" step="0.1" required class="w-full bg-gray-700 text-white rounded-md p-2 border border-gray-600 focus:ring-2 focus:ring-blue-500">
+                <div class="mt-6 flex justify-end space-x-4">
+                    <button type="button" id="cancel-complete" class="px-4 py-2 bg-gray-600 rounded-md hover:bg-gray-500 transition-colors">Cancel</button>
+                    <button type="submit" class="px-4 py-2 bg-blue-600 rounded-md hover:bg-blue-500 font-semibold transition-colors">Mark as Complete</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <div id="confirm-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop hidden">
+        <div class="bg-gray-800 rounded-lg shadow-xl w-full max-w-md p-6 text-center">
+            <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-900 mb-4">
+                 <i data-lucide="alert-triangle" class="h-6 w-6 text-red-400"></i>
+            </div>
+            <h2 id="confirm-title" class="text-xl font-bold mb-2 text-white">Reset All Progress?</h2>
+            <p id="confirm-message" class="text-gray-400 mb-6">Are you sure you want to reset everything? This action cannot be undone.</p>
+            <div class="flex justify-center space-x-4">
+                <button type="button" id="cancel-confirm" class="px-6 py-2 bg-gray-600 rounded-md hover:bg-gray-500 transition-colors font-semibold">Cancel</button>
+                <button type="button" id="confirm-action" class="px-6 py-2 bg-red-600 rounded-md hover:bg-red-500 font-semibold transition-colors">Yes, Confirm</button>
+            </div>
+        </div>
+    </div>
+    <div id="notice-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop hidden">
+        <div class="bg-gray-800 rounded-lg shadow-xl w-full max-w-md p-6">
+            <h2 id="notice-title" class="text-xl font-bold mb-4">Notice</h2>
+            <p id="notice-message" class="text-gray-300 mb-6"></p>
+            <div class="flex justify-end">
+                <button type="button" id="notice-ok" class="px-6 py-2 bg-blue-600 rounded-md hover:bg-blue-500 font-semibold transition-colors">OK</button>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const timelineContainer = document.getElementById('schedule-timeline');
+            const trackFilter = document.getElementById('track-filter');
+            const currentDateEl = document.getElementById('current-date');
+            const timerLog = document.getElementById('timer-log');
+            
+            const completeModal = document.getElementById('complete-modal');
+            const cancelCompleteBtn = document.getElementById('cancel-complete');
+            const completeForm = document.getElementById('complete-form');
+            const modalCourseName = document.getElementById('modal-course-name');
+            const actualTimeInput = document.getElementById('actual-time');
+
+            const importInput = document.getElementById('import-progress');
+            const exportBtn = document.getElementById('export-progress');
+            const resetBtn = document.getElementById('reset-progress');
+
+            const confirmModal = document.getElementById('confirm-modal');
+            const confirmTitle = document.getElementById('confirm-title');
+            const confirmMessage = document.getElementById('confirm-message');
+            const cancelConfirmBtn = document.getElementById('cancel-confirm');
+            const confirmActionBtn = document.getElementById('confirm-action');
+
+            const noticeModal = document.getElementById('notice-modal');
+            const noticeTitle = document.getElementById('notice-title');
+            const noticeMessage = document.getElementById('notice-message');
+            const noticeOkBtn = document.getElementById('notice-ok');
+
+            const subtaskModal = document.getElementById('add-subtask-modal');
+            const subtaskForm = document.getElementById('add-subtask-form');
+            const cancelSubtaskBtn = document.getElementById('cancel-add-subtask');
+            const modalSubtaskCourseName = document.getElementById('modal-subtask-course-name');
+            const subtaskNameInput = document.getElementById('subtask-name');
+            const apiKeyInput = document.getElementById('api-key-input');
+            
+            let scheduleData = [];
+            let timerInterval = null;
+            let activeTimer = { courseId: null, startTime: null };
+            let courseToModifyId = null;
+            let onConfirmAction = null;
+            let geminiApiKey = '';
+
+            // --- CONFIGURATION ---
+            const DAILY_HOURS = { weekday: 2, weekend: 3 };
+
+            // --- DATA ---
+            const initialSchedule = [
+                // New 4-Week Python-focused Intro
+                {"week": 1, "day": "Mon-Fri", "course": "Learn Python 3", "platform": "Codecademy", "track": "PF", "est_time": 10},
+                {"week": 1, "day": "Sat-Sun", "course": "Learn Python 3", "platform": "Codecademy", "track": "PF", "est_time": 6},
+                {"week": 2, "day": "Mon-Fri", "course": "Python for Everybody", "platform": "Coursera", "track": "PF", "est_time": 10},
+                {"week": 2, "day": "Sat", "course": "Python for Everybody", "platform": "Coursera", "track": "PF", "est_time": 3},
+                {"week": 2, "day": "Sun", "course": "Project: Build a Python number guessing game", "platform": "Custom (Python)", "track": "PF", "est_time": 3},
+                {"week": 3, "day": "Mon-Wed", "course": "Intro to Computer Science - Python", "platform": "Khan Academy", "track": "PF", "est_time": 6},
+                {"week": 3, "day": "Thu-Fri", "course": "Learn Python", "platform": "SoloLearn", "track": "PF", "est_time": 4},
+                {"week": 3, "day": "Sat", "course": "Learn Python (cont.)", "platform": "SoloLearn", "track": "PF", "est_time": 3},
+                {"week": 3, "day": "Sun", "course": "Community: Join r/programming, follow @elonmusk on X, read freeCodeCamp certifications announcement", "platform": "Reddit/X/freeCodeCamp", "track": "All", "est_time": 3},
+                {"week": 4, "day": "Mon-Tue", "course": "Introduction to Python", "platform": "DataCamp", "track": "PF", "est_time": 4},
+                {"week": 4, "day": "Wed-Thu", "course": "Introduction to Python", "platform": "Udacity", "track": "PF", "est_time": 4},
+                {"week": 4, "day": "Fri", "course": "Introduction to GitHub + Git Basics", "platform": "GitHub Skills/Odin", "track": "OF", "est_time": 2},
+                {"week": 4, "day": "Sat", "course": "The Unix Command Line", "platform": "Udemy (Angela Yu)", "track": "OF", "est_time": 2},
+                {"week": 4, "day": "Sun", "course": "Project: Set up a GitHub repo with a Python script + read Hackathons article", "platform": "Custom/freeCodeCamp", "track": "OF/All", "est_time": 3},
+                
+                // Rest of the original schedule
+                {"week": 5, "day": "Mon-Tue", "course": "Introduction to HTML (Movie Ranking Project)", "platform": "Udemy (Angela Yu)", "track": "WA", "est_time": 3},
+                {"week": 5, "day": "Wed-Thu", "course": "Intermediate HTML (Birthday Invite Project)", "platform": "Udemy (Angela Yu)", "track": "WA", "est_time": 3},
+                {"week": 5, "day": "Fri", "course": "HTML Basics", "platform": "Treehouse", "track": "WA", "est_time": 2},
+                {"week": 5, "day": "Sat", "course": "HTML Basics (cont.)", "platform": "Treehouse", "track": "WA", "est_time": 2},
+                {"week": 5, "day": "Sun", "course": "Project: Build a simple HTML webpage", "platform": "Custom", "track": "WA", "est_time": 3},
+                {"week": 6, "day": "Mon-Fri", "course": "Intro to HTML/CSS: Making Webpages", "platform": "Khan Academy", "track": "WA", "est_time": 10},
+                {"week": 6, "day": "Sat", "course": "Introduction to Game Development with Unity", "platform": "Udemy", "track": "GD", "est_time": 3},
+                {"week": 6, "day": "Sun", "course": "Community: Explore FreeCodeCamp forum, join r/gamedev", "platform": "FreeCodeCamp/Reddit", "track": "WA/GD", "est_time": 3},
+                {"week": 7, "day": "Mon-Wed", "course": "Responsive Web Design Certification (basics)", "platform": "FreeCodeCamp", "track": "WA", "est_time": 6},
+                {"week": 7, "day": "Thu-Fri", "course": "Build Your First Game with Python (Pygame)", "platform": "Codecademy", "track": "GD", "est_time": 4},
+                {"week": 7, "day": "Sat-Sun", "course": "Build Your First Game with Python (cont.)", "platform": "Codecademy", "track": "GD", "est_time": 6},
+                {"week": 8, "day": "Mon-Tue", "course": "Introduction to SQL", "platform": "DataCamp", "track": "DS", "est_time": 4},
+                {"week": 8, "day": "Wed-Thu", "course": "Analyzing Data with Excel", "platform": "Coursera (IBM)", "track": "DS", "est_time": 4},
+                {"week": 8, "day": "Fri", "course": "Learning SQL Programming", "platform": "LinkedIn Learning", "track": "DS", "est_time": 2},
+                {"week": 8, "day": "Sat", "course": "Intro to SQL", "platform": "Khan Academy", "track": "DS", "est_time": 3},
+                {"week": 8, "day": "Sun", "course": "Community: Join Kaggle, explore datasets", "platform": "Kaggle", "track": "DS", "est_time": 3},
+                {"week": 9, "day": "Mon-Wed", "course": "Intro to SQL (cont.)", "platform": "Khan Academy", "track": "DS", "est_time": 7},
+                {"week": 9, "day": "Thu-Fri", "course": "Relational Database Certification (SQL basics)", "platform": "FreeCodeCamp", "track": "DS", "est_time": 4},
+                {"week": 9, "day": "Sat-Sun", "course": "Introduction to Game Design", "platform": "Coursera (CalArts)", "track": "GD", "est_time": 6},
+                {"week": 9, "day": "Sun", "course": "Project: Create a SQL query (e.g., Kaggle Titanic dataset)", "platform": "Custom", "track": "DS", "est_time": 2},
+                {"week": 10, "day": "Mon-Wed", "course": "Google AI Essentials Specialization", "platform": "Coursera", "track": "AI", "est_time": 6},
+                {"week": 10, "day": "Thu-Fri", "course": "Understanding Artificial Intelligence", "platform": "DataCamp", "track": "AI", "est_time": 2},
+                {"week": 10, "day": "Sat", "course": "AI for Everyone (DeepLearning.AI)", "platform": "edX", "track": "AI", "est_time": 3},
+                {"week": 10, "day": "Sun", "course": "Online Data Security", "platform": "Khan Academy", "track": "CS", "est_time": 3},
+                {"week": 11, "day": "Mon-Tue", "course": "Introduction to Cybersecurity", "platform": "Simplilearn", "track": "CS", "est_time": 5},
+                {"week": 11, "day": "Wed-Fri", "course": "C# Programming for Unity Game Development", "platform": "Coursera (University of Colorado)", "track": "GD", "est_time": 6},
+                {"week": 11, "day": "Sat-Sun", "course": "Elements of AI - Introduction to AI", "platform": "University of Helsinki", "track": "AI", "est_time": 6},
+                {"week": 11, "day": "Sun", "course": "Community: Join AIcrowd, explore itch.io game jams", "platform": "AIcrowd/itch.io", "track": "AI/GD", "est_time": 2},
+                {"week": 11, "day": "Sun", "course": "Project: Write a game concept document", "platform": "Custom", "track": "GD", "est_time": 2},
+                {"week": 12, "day": "Mon-Fri", "course": "Computing in Python Series", "platform": "GTx (edX)", "track": "PF", "est_time": 10},
+                {"week": 12, "day": "Sat-Sun", "course": "Computing in Python Series", "platform": "GTx (edX)", "track": "PF", "est_time": 6},
+                {"week": 13, "day": "Mon-Fri", "course": "Computing in Python Series", "platform": "GTx (edX)", "track": "PF", "est_time": 10},
+                {"week": 13, "day": "Sat-Sun", "course": "Programming Foundations: Fundamentals", "platform": "LinkedIn Learning", "track": "PF", "est_time": 2},
+                {"week": 13, "day": "Sun", "course": "Project: Python script with functions", "platform": "Custom", "track": "PF", "est_time": 3},
+                {"week": 14, "day": "Mon-Fri", "course": "Java Programming Fundamentals", "platform": "GalileoX (edX)", "track": "PF", "est_time": 10},
+                {"week": 14, "day": "Sat-Sun", "course": "Java Programming Fundamentals", "platform": "GalileoX (edX)", "track": "PF", "est_time": 6}
+            ];
+            
+            // --- DATE HELPERS ---
+            const getToday = () => {
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                return today;
+            };
+            const today = getToday();
+
+            const formatDate = (date) => date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+            const isSameDay = (d1, d2) => d1.getFullYear() === d2.getFullYear() && d1.getMonth() === d2.getMonth() && d1.getDate() === d2.getDate();
+            const addDays = (date, days) => {
+                const newDate = new Date(date);
+                newDate.setDate(newDate.getDate() + days);
+                return newDate;
+            };
+
+            function updateDateDisplay() {
+                 currentDateEl.innerHTML = `<i data-lucide="calendar" class="w-5 h-5 mr-2"></i> Today: <strong class="text-gray-200 ml-1">${formatDate(new Date())}</strong>`;
+            }
+
+            // --- LOCAL STORAGE & API KEY ---
+            function loadProgress() {
+                const savedData = localStorage.getItem('techLearningSchedule');
+                if (savedData) {
+                    const parsedData = JSON.parse(savedData, (key, value) => {
+                        if (key === 'startDate' || key === 'endDate') return value ? new Date(value) : null;
+                        return value;
+                    });
+                    scheduleData = parsedData.map(task => ({ ...task, subTasks: task.subTasks || [] }));
+                } else {
+                    resetScheduleData();
+                }
+            }
+
+            function resetScheduleData() {
+                 let idCounter = 0;
+                 scheduleData = initialSchedule.map(item => ({
+                    ...item,
+                    id: idCounter++,
+                    status: "Not Started",
+                    completed: false,
+                    actual_time: 0,
+                    startDate: null,
+                    endDate: null,
+                    subTasks: [],
+                }));
+                recalculateSchedule();
+            }
+
+            function saveProgress() {
+                localStorage.setItem('techLearningSchedule', JSON.stringify(scheduleData));
+            }
+
+            function loadApiKey() {
+                const key = localStorage.getItem('geminiApiKey');
+                if (key) {
+                    geminiApiKey = key;
+                    apiKeyInput.value = key;
+                }
+            }
+
+            function saveApiKey(key) {
+                geminiApiKey = key;
+                localStorage.setItem('geminiApiKey', key);
+                renderSchedule(trackFilter.value); 
+            }
+
+            function isApiKeySet() {
+                return geminiApiKey && geminiApiKey.trim() !== '';
+            }
+
+
+            // --- CORE SCHEDULING LOGIC ---
+            function recalculateSchedule() {
+                let cursorDate = getToday();
+
+                for (const task of scheduleData) {
+                    if (task.completed) {
+                        if (task.endDate && task.endDate >= cursorDate) {
+                             cursorDate = addDays(task.endDate, 1);
+                        }
+                        continue;
+                    }
+
+                    task.startDate = new Date(cursorDate);
+                    let hoursToSchedule = task.est_time - task.actual_time;
+                    if (hoursToSchedule <= 0) hoursToSchedule = 1; 
+                    
+                    let tempDate = new Date(cursorDate);
+
+                    while(hoursToSchedule > 0) {
+                        const dayOfWeek = tempDate.getDay();
+                        const dailyLimit = (dayOfWeek === 0 || dayOfWeek === 6) ? DAILY_HOURS.weekend : DAILY_HOURS.weekday;
+                        
+                        hoursToSchedule -= dailyLimit;
+                        
+                        if (hoursToSchedule > 0) {
+                           tempDate = addDays(tempDate, 1);
+                        }
+                    }
+                    task.endDate = tempDate;
+                    cursorDate = addDays(task.endDate, 1);
+                }
+            }
+            
+            // --- UI RENDERING ---
+            function renderSchedule(filter = 'All') {
+                timelineContainer.innerHTML = '';
+                const completionDateEl = document.getElementById('completion-date');
+
+                const filteredData = scheduleData.filter(item => filter === 'All' || (item.track.includes(filter) && item.startDate));
+
+                if (filteredData.length === 0) {
+                    timelineContainer.innerHTML = '<p class="text-center text-gray-400">No tasks to display for this filter.</p>';
+                    if(completionDateEl) completionDateEl.innerHTML = '';
+                    return;
+                }
+                
+                const lastRenderDate = scheduleData.reduce((max, task) => (task.endDate && task.endDate > max) ? task.endDate : max, new Date(0));
+                if (completionDateEl && lastRenderDate.getTime() !== 0) {
+                    completionDateEl.innerHTML = `<i data-lucide="flag" class="w-5 h-5 mr-2"></i> Est. Completion: <strong class="text-gray-200 ml-1">${formatDate(lastRenderDate)}</strong>`;
+                } else if (completionDateEl) {
+                    completionDateEl.innerHTML = '';
+                }
+
+                const daysMap = new Map();
+
+                filteredData.forEach(task => {
+                    if (!task.startDate || !task.endDate) return;
+                    for (let d = new Date(task.startDate); d <= task.endDate; d = addDays(d, 1)) {
+                        const dayKey = d.toISOString().split('T')[0];
+                        if (!daysMap.has(dayKey)) {
+                            daysMap.set(dayKey, { date: d, starting: [], ongoing: [] });
+                        }
+                        if (isSameDay(d, task.startDate)) {
+                            daysMap.get(dayKey).starting.push(task);
+                        } else {
+                            daysMap.get(dayKey).ongoing.push(task);
+                        }
+                    }
+                });
+
+                const firstRenderDate = today;
+                
+                if (lastRenderDate.getTime() === 0) return;
+
+                for (let currentDate = new Date(firstRenderDate); currentDate <= lastRenderDate; currentDate = addDays(currentDate, 1)) {
+                    const dayKey = currentDate.toISOString().split('T')[0];
+                    const dayData = daysMap.get(dayKey);
+
+                    if (dayData && (dayData.starting.length > 0 || dayData.ongoing.length > 0)) {
+                        const dayWrapper = document.createElement('div');
+                        const isToday = isSameDay(currentDate, today);
+                        if (isToday) dayWrapper.classList.add('today-highlight');
+                        dayWrapper.classList.add('p-4', 'rounded-lg');
+
+                        const dateHeader = document.createElement('h2');
+                        dateHeader.className = "text-xl font-bold text-white mb-4";
+                        dateHeader.textContent = isToday ? `Today, ${formatDate(currentDate)}` : formatDate(currentDate);
+                        dayWrapper.appendChild(dateHeader);
+
+                        const dayContainer = document.createElement('div');
+                        dayContainer.className = 'space-y-4';
+                        dayWrapper.appendChild(dayContainer);
+
+                        dayData.starting.forEach(task => dayContainer.appendChild(createTaskCard(task)));
+                        dayData.ongoing.forEach(task => dayContainer.appendChild(createContinuationCard(task)));
+
+                        timelineContainer.appendChild(dayWrapper);
+                    }
+                }
+                lucide.createIcons();
+            }
+
+            function createTaskCard(task) {
+                const isTimerActive = activeTimer.courseId === task.id;
+                const statusInfo = getStatusInfo(task.status);
+                
+                const card = document.createElement('div');
+                card.className = 'card p-4 flex flex-col gap-4';
+
+                const totalSubtasks = task.subTasks.length;
+                const completedSubtasks = task.subTasks.filter(st => st.completed).length;
+                const progressPercent = totalSubtasks > 0 ? (completedSubtasks / totalSubtasks) * 100 : 0;
+
+                const subTaskListHTML = task.subTasks.map(st => `
+                    <div class="subtask-item flex items-center justify-between p-2 rounded-md hover:bg-gray-800">
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" data-task-id="${task.id}" data-subtask-id="${st.id}" class="subtask-checkbox h-4 w-4 rounded bg-gray-700 border-gray-600 text-blue-600 focus:ring-blue-500" ${st.completed ? 'checked' : ''}>
+                            <span class="${st.completed ? 'line-through text-gray-500' : 'text-gray-300'}">${st.text}</span>
+                        </label>
+                        <button class="delete-subtask opacity-0 transition-opacity text-gray-500 hover:text-red-400" data-task-id="${task.id}" data-subtask-id="${st.id}">
+                            <i data-lucide="trash-2" class="w-4 h-4 pointer-events-none"></i>
+                        </button>
+                    </div>
+                `).join('');
+
+                card.innerHTML = `
+                    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                        <div class="flex-1">
+                            <div class="flex items-center gap-4 mb-2">
+                                <span class="text-xs font-semibold px-2 py-1 bg-gray-600 rounded-full">${task.track}</span>
+                                <div class="flex items-center gap-2 text-sm ${task.completed ? 'text-green-400' : 'text-gray-400'}">
+                                    <i data-lucide="${statusInfo.icon}" class="w-4 h-4 ${isTimerActive ? 'animate-spin' : ''}"></i>
+                                    <span>${task.status}</span>
+                                </div>
+                            </div>
+                            <h3 class="font-semibold text-lg text-white">${task.course}</h3>
+                            <p class="text-sm text-gray-400 mt-1">${task.platform}</p>
+                            ${!isSameDay(task.startDate, task.endDate) ? `<p class="text-xs text-blue-400 mt-2">Due by: ${formatDate(task.endDate)}</p>` : ''}
+                        </div>
+                        <div class="border-t md:border-t-0 md:border-l border-gray-600 pt-4 md:pt-0 md:pl-4 flex-shrink-0">
+                            <div class="flex md:flex-col gap-4 text-sm text-center">
+                                <div><p class="text-gray-400">Est. Time</p><p class="font-bold text-white text-lg">${task.est_time} hrs</p></div>
+                                <div><p class="text-gray-400">Actual</p><p class="font-bold text-white text-lg">${task.actual_time.toFixed(1)} hrs</p></div>
+                            </div>
+                        </div>
+                        <div class="flex flex-col gap-2 w-full md:w-40 flex-shrink-0">
+                            <button data-id="${task.id}" class="timer-btn w-full px-3 py-2 text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors ${isTimerActive ? 'bg-red-600 hover:bg-red-500' : 'bg-blue-600 hover:bg-blue-500'}">
+                                <i data-lucide="${isTimerActive ? 'stop-circle' : 'play-circle'}" class="w-4 h-4"></i>
+                                ${isTimerActive ? 'Stop Timer' : 'Start Timer'}
+                            </button>
+                             <button data-id="${task.id}" class="add-subtask-btn w-full px-3 py-2 text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors bg-gray-700 hover:bg-gray-600">
+                                <i data-lucide="plus" class="w-4 h-4"></i>
+                                Add Sub-task
+                            </button>
+                            <button data-id="${task.id}" class="suggest-subtasks-btn w-full px-3 py-2 text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors bg-purple-600 hover:bg-purple-500 disabled:bg-gray-500 disabled:cursor-not-allowed" ${!isApiKeySet() || task.subTasks.length > 0 ? 'disabled' : ''} title="${!isApiKeySet() ? 'Enter Gemini API key to enable' : (task.subTasks.length > 0 ? 'Sub-tasks already exist' : 'Suggest sub-tasks with AI')}">
+                                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                                <span class="btn-text">Suggest Sub-tasks</span>
+                            </button>
+                            <button data-id="${task.id}" class="complete-btn w-full px-3 py-2 text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors bg-gray-600 hover:bg-gray-500" ${task.completed ? 'disabled' : ''}>
+                                <i data-lucide="check" class="w-4 h-4"></i>
+                                Complete
+                            </button>
+                        </div>
+                    </div>
+                    ${ totalSubtasks > 0 ? `
+                    <div class="border-t border-gray-700 mt-4 pt-4">
+                        <div class="flex justify-between items-center mb-2">
+                             <h4 class="text-sm font-semibold text-gray-300">Sub-tasks</h4>
+                             <span class="text-xs text-gray-400">${completedSubtasks} / ${totalSubtasks}</span>
+                        </div>
+                        <div class="w-full progress-bar-bg rounded-full h-2 mb-2">
+                            <div class="progress-bar-fill h-2 rounded-full" style="width: ${progressPercent}%"></div>
+                        </div>
+                        <div class="space-y-1">${subTaskListHTML}</div>
+                    </div>
+                    ` : ''}
+                `;
+                return card;
+            }
+
+            function createContinuationCard(task) {
+                const card = document.createElement('div');
+                card.className = 'bg-gray-800 p-3 rounded-lg flex items-center gap-4';
+                card.innerHTML = `
+                    <div class="flex-shrink-0"><i data-lucide="clock" class="w-5 h-5 text-gray-400"></i></div>
+                    <div class="flex-1">
+                         <p class="text-white font-medium">Continue: ${task.course}</p>
+                         <p class="text-sm text-gray-400">Due by ${formatDate(task.endDate)}</p>
+                    </div>`;
+                return card;
+            }
+
+            function getStatusInfo(status) {
+                switch(status) {
+                    case 'Completed': return { icon: 'check-circle' };
+                    case 'In Progress': return { icon: 'loader' };
+                    default: return { icon: 'circle' };
+                }
+            }
+
+            function populateFilters() {
+                const tracks = [...new Set(scheduleData.flatMap(item => item.track.split('/')))].sort();
+                tracks.forEach(track => {
+                    const option = document.createElement('option');
+                    option.value = track;
+                    option.textContent = track;
+                    trackFilter.appendChild(option);
+                });
+            }
+
+            // --- EVENT LISTENERS ---
+            trackFilter.addEventListener('change', (e) => renderSchedule(e.target.value));
+
+            timelineContainer.addEventListener('click', (e) => {
+                const target = e.target;
+                const taskId = parseInt(target.closest('[data-id], [data-task-id]')?.dataset.id || target.closest('[data-task-id]')?.dataset.taskId);
+                const subTaskId = parseInt(target.dataset.subtaskId);
+
+                if (target.closest('.timer-btn')) toggleTimer(taskId);
+                if (target.closest('.complete-btn') && !target.closest('.complete-btn').disabled) openCompleteModal(taskId);
+                if (target.closest('.add-subtask-btn')) openSubtaskModal(taskId);
+                if (target.matches('.subtask-checkbox')) toggleSubTask(taskId, subTaskId, target.checked);
+                if (target.closest('.delete-subtask')) deleteSubTask(taskId, subTaskId);
+                if (target.closest('.suggest-subtasks-btn') && !target.closest('.suggest-subtasks-btn').disabled) generateSubtasks(taskId, target.closest('.suggest-subtasks-btn'));
+            });
+            
+            cancelCompleteBtn.addEventListener('click', closeCompleteModal);
+            completeForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const time = parseFloat(actualTimeInput.value);
+                if (courseToModifyId !== null && !isNaN(time)) {
+                    markCourseComplete(courseToModifyId, time);
+                    closeCompleteModal();
+                }
+            });
+            
+            cancelSubtaskBtn.addEventListener('click', closeSubtaskModal);
+            subtaskForm.addEventListener('submit', (e) => {
+                 e.preventDefault();
+                 const text = subtaskNameInput.value.trim();
+                 if (courseToModifyId !== null && text) {
+                    addSubTask(courseToModifyId, text);
+                    closeSubtaskModal();
+                 }
+            });
+
+            apiKeyInput.addEventListener('change', (e) => saveApiKey(e.target.value));
+            exportBtn.addEventListener('click', handleExport);
+            importInput.addEventListener('change', handleImport);
+            resetBtn.addEventListener('click', () => showConfirmModal('Reset All Progress?', 'Are you sure you want to reset everything? This will clear all progress and sub-tasks and cannot be undone.', handleReset));
+            cancelConfirmBtn.addEventListener('click', hideConfirmModal);
+            confirmActionBtn.addEventListener('click', () => {
+                if (typeof onConfirmAction === 'function') onConfirmAction();
+                hideConfirmModal();
+            });
+            noticeOkBtn.addEventListener('click', () => noticeModal.classList.add('hidden'));
+
+            // --- DATA MANAGEMENT & MODALS ---
+             function showNotice(title, message) { noticeTitle.textContent = title; noticeMessage.textContent = message; noticeModal.classList.remove('hidden'); }
+             function showConfirmModal(title, message, onConfirm) { 
+                confirmTitle.textContent = title;
+                confirmMessage.textContent = message;
+                onConfirmAction = onConfirm; 
+                confirmModal.classList.remove('hidden'); 
+            }
+             function hideConfirmModal() { onConfirmAction = null; confirmModal.classList.add('hidden'); }
+             function handleExport() { const dataStr = JSON.stringify(scheduleData, null, 4); const dataBlob = new Blob([dataStr], {type: "application/json"}); const url = URL.createObjectURL(dataBlob); const link = document.createElement('a'); link.href = url; const date = new Date().toISOString().slice(0, 10); link.download = `tech-schedule-progress-${date}.json`; document.body.appendChild(link); link.click(); document.body.removeChild(link); URL.revokeObjectURL(url); }
+             function handleImport(event) { const file = event.target.files[0]; if (!file) return; const reader = new FileReader(); reader.onload = (e) => { try { const importedData = JSON.parse(e.target.result); if (Array.isArray(importedData) && importedData.length > 0 && 'course' in importedData[0]) { scheduleData = importedData.map(d => ({...d, subTasks: d.subTasks || [], startDate: new Date(d.startDate), endDate: new Date(d.endDate)})); recalculateSchedule(); saveProgress(); renderSchedule(trackFilter.value); showNotice('Success', 'Progress imported successfully!'); } else { throw new Error('Invalid file format.'); } } catch (error) { console.error("Failed to import file:", error); showNotice('Import Error', 'Could not import progress. Please make sure it is a valid JSON file.'); } finally { importInput.value = ''; } }; reader.readAsText(file); }
+             function handleReset() { 
+                stopActiveTimer(); 
+                localStorage.removeItem('techLearningSchedule'); 
+                resetScheduleData();
+                saveProgress();
+                renderSchedule(trackFilter.value); 
+            }
+
+            // --- DYNAMIC LOGIC ---
+            function getTaskById(id) {
+                return scheduleData.find(task => task.id === id);
+            }
+
+            function toggleTimer(id) {
+                if (activeTimer.courseId !== null && activeTimer.courseId !== id) {
+                    stopActiveTimer();
+                    startTimer(id);
+                } else if (activeTimer.courseId === id) {
+                    stopActiveTimer();
+                } else {
+                    startTimer(id);
+                }
+            }
+
+            function startTimer(id) {
+                const task = getTaskById(id);
+                if (!task || task.completed) return;
+                
+                activeTimer.courseId = id;
+                activeTimer.startTime = new Date();
+                if (task.status !== 'Completed') task.status = "In Progress";
+                
+                timerInterval = setInterval(updateTimerLog, 1000);
+                timerLog.classList.remove('opacity-0');
+                
+                saveProgress();
+                renderSchedule(trackFilter.value);
+            }
+            
+            function stopActiveTimer() {
+                if (!timerInterval || activeTimer.courseId === null) return;
+                
+                const task = getTaskById(activeTimer.courseId);
+                if (task) {
+                    const elapsedHours = (new Date() - activeTimer.startTime) / 3600000;
+                    task.actual_time += elapsedHours;
+                }
+                
+                clearInterval(timerInterval);
+                timerInterval = null;
+                activeTimer = { courseId: null, startTime: null };
+                timerLog.classList.add('opacity-0');
+
+                saveProgress();
+                renderSchedule(trackFilter.value);
+            }
+            
+            function updateTimerLog() {
+                if (!activeTimer.startTime || activeTimer.courseId === null) return;
+                const task = getTaskById(activeTimer.courseId);
+                if (!task) { stopActiveTimer(); return; }
+                
+                const totalSeconds = Math.floor((new Date() - activeTimer.startTime) / 1000);
+                const h = String(Math.floor(totalSeconds / 3600)).padStart(2,'0');
+                const m = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2,'0');
+                const s = String(totalSeconds % 60).padStart(2,'0');
+                timerLog.innerHTML = `<p class="font-bold truncate">${task.course}</p><p>Time elapsed: ${h}:${m}:${s}</p>`;
+            }
+            
+            function openCompleteModal(id) {
+                const task = getTaskById(id);
+                if (!task) return;
+
+                if (task.subTasks.length > 0) {
+                    const allSubtasksDone = task.subTasks.every(st => st.completed);
+                    if (!allSubtasksDone) {
+                        showNotice('Sub-tasks Incomplete', 'Please complete all sub-tasks before marking the main course as complete.');
+                        return;
+                    }
+                }
+                
+                courseToModifyId = id;
+                modalCourseName.textContent = task.course;
+                actualTimeInput.value = task.actual_time > 0 ? task.actual_time.toFixed(1) : task.est_time;
+                completeModal.classList.remove('hidden');
+            }
+
+            function closeCompleteModal() {
+                courseToModifyId = null;
+                completeForm.reset();
+                completeModal.classList.add('hidden');
+            }
+            
+            function markCourseComplete(id, time) {
+                if(activeTimer.courseId === id) stopActiveTimer();
+                const task = getTaskById(id);
+                if (!task) return;
+
+                task.completed = true;
+                task.status = 'Completed';
+                task.actual_time = time;
+                
+                recalculateSchedule();
+                saveProgress();
+                renderSchedule(trackFilter.value);
+            }
+
+            function openSubtaskModal(taskId) {
+                const task = getTaskById(taskId);
+                if(!task) return;
+                courseToModifyId = taskId;
+                modalSubtaskCourseName.textContent = `For: ${task.course}`;
+                subtaskModal.classList.remove('hidden');
+                subtaskNameInput.focus();
+            }
+
+            function closeSubtaskModal() {
+                courseToModifyId = null;
+                subtaskForm.reset();
+                subtaskModal.classList.add('hidden');
+            }
+
+            function addSubTask(taskId, text, shouldRender = true) {
+                const task = getTaskById(taskId);
+                if(!task) return;
+                const newSubTask = {
+                    id: Date.now(),
+                    text: text,
+                    completed: false
+                };
+                task.subTasks.push(newSubTask);
+                if (shouldRender) {
+                    saveProgress();
+                    renderSchedule(trackFilter.value);
+                }
+            }
+
+            function toggleSubTask(taskId, subTaskId, isCompleted) {
+                const task = getTaskById(taskId);
+                const subTask = task?.subTasks.find(st => st.id === subTaskId);
+                if(!subTask) return;
+
+                subTask.completed = isCompleted;
+                
+                const completedCount = task.subTasks.filter(st => st.completed).length;
+                if (completedCount > 0 && task.status === 'Not Started') {
+                    task.status = 'In Progress';
+                }
+
+                saveProgress();
+                renderSchedule(trackFilter.value);
+            }
+
+            function deleteSubTask(taskId, subTaskId) {
+                 const task = getTaskById(taskId);
+                 if(!task) return;
+                 const subTaskIndex = task.subTasks.findIndex(st => st.id === subTaskId);
+                 if (subTaskIndex === -1) return;
+                 const subTaskText = task.subTasks[subTaskIndex]?.text;
+                 
+                 showConfirmModal(
+                    'Delete Sub-task?', 
+                    `Are you sure you want to delete "${subTaskText}"?`, 
+                    () => {
+                        task.subTasks.splice(subTaskIndex, 1);
+                        saveProgress();
+                        renderSchedule(trackFilter.value);
+                    }
+                 );
+            }
+            
+            // --- GEMINI API INTEGRATION ---
+            async function generateSubtasks(taskId, buttonEl) {
+                const task = getTaskById(taskId);
+                if (!task || !isApiKeySet()) return;
+
+                const btnText = buttonEl.querySelector('.btn-text');
+                const originalText = btnText.textContent;
+                buttonEl.disabled = true;
+                btnText.textContent = 'Generating...';
+
+                const prompt = `You are a helpful curriculum planner. Break down the course '${task.course}' from '${task.platform}' into a list of key topics or weekly modules. Provide the list as a simple, unnumbered list, with each item on a new line. Do not include any introductory text, titles, or bullet points, just the list items separated by newlines.`;
+
+                try {
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${geminiApiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                    });
+
+                    if (!response.ok) {
+                        const error = await response.json();
+                        throw new Error(error.error.message || 'API request failed.');
+                    }
+
+                    const result = await response.json();
+                    const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                    if (text) {
+                        const subtasks = text.split('\n').map(s => s.trim()).filter(Boolean);
+                        subtasks.forEach(st => addSubTask(taskId, st, false)); 
+                        saveProgress(); 
+                        renderSchedule(trackFilter.value);
+                        showNotice('Success!', `${subtasks.length} sub-tasks have been added to '${task.course}'.`);
+                    } else {
+                        throw new Error('No content returned from API.');
+                    }
+
+                } catch (error) {
+                    console.error('Gemini API Error:', error);
+                    showNotice('AI Error', `Could not generate sub-tasks. Please check your API key and network connection. Details: ${error.message}`);
+                } finally {
+                    btnText.textContent = originalText;
+                    // The button will be re-enabled/disabled by the render function
+                }
+            }
+
+
+            // --- INITIALIZATION ---
+            function init() {
+                loadProgress();
+                loadApiKey();
+                updateDateDisplay();
+                populateFilters();
+                renderSchedule();
+                lucide.createIcons();
+            }
+
+            init();
+        });
+    </script>
+</body>
+</html>
+
